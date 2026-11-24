@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# your CVs
+data/
+
+# build output (rebuild with .uild.ps1)
+build/
+dist/
+*.spec
+.claude/
