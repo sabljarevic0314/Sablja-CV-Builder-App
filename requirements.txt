@@ -1,0 +1,5 @@
+flet==1.1.2
+reportlab
+pillow
+pypdfium2
+pytest

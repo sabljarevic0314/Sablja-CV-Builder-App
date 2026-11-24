@@ -1,0 +1,39 @@
+Sablja CV Builder - Proprietary License
+Copyright (c) 2026 Poznanovic. All rights reserved.
+
+THIS SOFTWARE IS NOT OPEN SOURCE.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this
+software and its source code, to install and use it for personal, non-commercial
+purposes only, subject to the conditions below.
+
+You may NOT:
+  1. sell, resell, rent, lease, sublicense or otherwise charge money for this
+     software or for access to it;
+  2. redistribute, publish, mirror, bundle or share this software (in original or
+     modified form) with anyone, whether on a website, app store, package
+     repository, download page or by any other means;
+  3. modify, translate, reverse engineer or create derivative works from this
+     software, or distribute any part of its source code;
+  4. remove or alter this notice, the author's name, or any copyright or
+     attribution displayed in the software or its About/credits.
+
+Any use outside the permission granted above requires the prior written consent of
+the copyright holder.
+
+This software is provided "AS IS", without warranty of any kind, express or implied,
+including but not limited to the warranties of merchantability, fitness for a
+particular purpose and noninfringement. In no event shall the author or copyright
+holder be liable for any claim, damages or other liability, whether in an action of
+contract, tort or otherwise, arising from, out of or in connection with the software
+or the use or other dealings in the software.
+
+Food-composition data is not part of this licence. The app downloads it on the user's
+machine from each official publisher (USDA, Health Canada, ANSES, UK OHID, Finnish
+Institute for Health and Welfare, MEXT, Taiwan FDA, FAO/INFOODS and others), and every
+dataset stays under its publisher's own licence, which is shown in the app. The
+FAO/INFOODS tables may be used for private, non-commercial purposes only.
+
+The exercise illustrations are rendered from the MakeHuman / MPFB base human, which its
+authors release under CC0 (public domain); the illustrations themselves are part of this
+software and covered by this licence.
