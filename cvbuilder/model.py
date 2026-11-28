@@ -33,7 +33,10 @@ SECTION_TYPES = [  # (type, label shown when adding a section)
 ]
 
 # Default section titles per CV language.
-LANGUAGES = {"en": "English", "hr": "Hrvatski", "de": "Deutsch", "fr": "Français", "es": "Español"}
+LANGUAGES = {
+    "en": "English", "hr": "Hrvatski", "de": "Deutsch", "fr": "Français",
+    "es": "Español", "it": "Italiano", "pt": "Português",
+}
 TITLES = {
     "en": {"summary": "Profile", "experience": "Experience", "education": "Education", "skills": "Skills",
            "projects": "Projects", "languages": "Languages", "certifications": "Certifications",
@@ -60,6 +63,16 @@ TITLES = {
            "awards": "Premios", "volunteering": "Voluntariado", "publications": "Publicaciones",
            "interests": "Intereses", "references": "Referencias", "contact": "Contacto", "custom": "Otros",
            "custom_text": "Sobre mí", "custom_list": "Otros", "present": "actualidad"},
+    "it": {"summary": "Profilo", "experience": "Esperienza", "education": "Istruzione", "skills": "Competenze",
+           "projects": "Progetti", "languages": "Lingue", "certifications": "Certificazioni",
+           "awards": "Premi", "volunteering": "Volontariato", "publications": "Pubblicazioni",
+           "interests": "Interessi", "references": "Referenze", "contact": "Contatti", "custom": "Altro",
+           "custom_text": "Chi sono", "custom_list": "Altro", "present": "presente"},
+    "pt": {"summary": "Perfil", "experience": "Experiência", "education": "Educação", "skills": "Competências",
+           "projects": "Projetos", "languages": "Idiomas", "certifications": "Certificações",
+           "awards": "Prêmios", "volunteering": "Voluntariado", "publications": "Publicações",
+           "interests": "Interesses", "references": "Referências", "contact": "Contato", "custom": "Outros",
+           "custom_text": "Sobre mim", "custom_list": "Outros", "present": "atual"},
 }
 
 
@@ -90,8 +103,9 @@ class Section:
     title: str = ""        # empty -> default title for the CV language
     visible: bool = True
     column: str = "main"   # "main" | "side" (side only matters in two-column templates)
-    skill_style: str = ""  # "" = use the global skill style; tags|bars|dots|text|comma
+    skill_style: str = ""  # "" = use the global skill style; tags|pills_outlined|bars|dots|stars|text|comma
     cols: int = 1          # 1-3 columns for list items / plain skill lists
+    page_break: bool = False  # start this section on a new page (multi-page CVs)
     text: str = ""         # paragraph for kind "text"
     items: list[Item] = field(default_factory=list)
 
@@ -118,12 +132,97 @@ class Profile:
 
 
 @dataclass
+class CoverLetter:
+    enabled: bool = False
+    recipient_name: str = ""
+    recipient_title: str = ""
+    company: str = ""
+    company_address: str = ""
+    date: str = ""         # empty -> auto today's date when rendering
+    subject: str = ""
+    salutation: str = "Dear Hiring Manager,"
+    body: str = ""
+    closing: str = "Sincerely,"
+    signature: str = ""    # empty -> profile.name
+    include_with_cv: bool = False  # prepend cover letter before CV in combined export
+
+
+COVER_LETTER_TEMPLATES: dict[str, dict[str, str]] = {
+    "standard": {
+        "label": "Standard Professional",
+        "subject": "Application for [Role Title]",
+        "salutation": "Dear Hiring Manager,",
+        "body": (
+            "I am writing to express my strong interest in the **[Role Title]** position at **[Company]**. "
+            "With over [X] years of experience in [your field], I have built a track record of delivering "
+            "reliable, high-impact results.\n\n"
+            "In my most recent role at [Current/Past Company], I [key achievement with a concrete metric, "
+            "e.g. reduced latency by 60% / led a team of 5]. Beyond technical execution, I thrive in "
+            "collaborative environments where clear communication and ownership matter.\n\n"
+            "I admire [Company]'s focus on [specific product, mission, or recent milestone], and I would "
+            "love the opportunity to bring my background in [top 2-3 skills] to your team.\n\n"
+            "Thank you for your time and consideration. I look forward to the chance to discuss how I "
+            "can contribute to [Company]."
+        ),
+        "closing": "Sincerely,",
+    },
+    "concise": {
+        "label": "Short & Punchy (Tech / Startup)",
+        "subject": "[Role Title] — [Your Name]",
+        "salutation": "Hi [Hiring Manager / Team],",
+        "body": (
+            "I saw that **[Company]** is hiring a **[Role Title]** and immediately wanted to reach out — "
+            "I have been following [product/project] and love how you approach [specific detail].\n\n"
+            "A quick snapshot of what I bring:\n"
+            "• **Impact:** [Biggest measurable win from your CV].\n"
+            "• **Craft:** Hands-on experience with [Core Skill 1], [Core Skill 2], and [Core Skill 3].\n"
+            "• **Ownership:** Comfortable taking ambiguous ideas from prototype to production.\n\n"
+            "I would love to chat for 15 minutes about what your team is building next. Thanks for reading!"
+        ),
+        "closing": "Best regards,",
+    },
+    "career_change": {
+        "label": "Career Transition",
+        "subject": "Application for [Target Role]",
+        "salutation": "Dear Hiring Team,",
+        "body": (
+            "I am excited to apply for the **[Target Role]** opening at **[Company]**. While my earlier "
+            "career focused on [Previous Field], that background gave me strong foundations in "
+            "[transferable skill 1] and [transferable skill 2] that directly translate to this role.\n\n"
+            "Over the past [timeframe], I have invested deeply in [Target Field] — completing [project, "
+            "certification, or portfolio work] and building hands-on experience with [key tools].\n\n"
+            "I am drawn to [Company] because of [reason], and I bring both fresh perspective and proven "
+            "professionalism. I would welcome the chance to talk through my work and how I can help your team."
+        ),
+        "closing": "Warm regards,",
+    },
+    "entry_level": {
+        "label": "Graduate / Internship",
+        "subject": "Application for [Junior Role / Internship]",
+        "salutation": "Dear Hiring Manager,",
+        "body": (
+            "As a [recent graduate / final-year student] in **[Field of Study]** at [University], "
+            "I am thrilled to apply for the **[Role Title]** position at **[Company]**.\n\n"
+            "Through my coursework and personal projects — including **[Project Name]**, where I "
+            "[what you built and the outcome] — I have developed practical skills in [Skill 1], "
+            "[Skill 2], and [Skill 3]. I learn quickly, enjoy collaborating, and care deeply about "
+            "doing clean, thoughtful work.\n\n"
+            "Thank you for considering my application. I would be excited to contribute to [Company] "
+            "and grow alongside your team."
+        ),
+        "closing": "Kind regards,",
+    },
+}
+
+
+@dataclass
 class Style:
     # layout
-    template: str = "single"        # single | banner | banner_split | split | sidebar | sidebar_name
+    template: str = "single"        # single | banner | banner_split | split | sidebar | sidebar_name | card_header | minimal_split | timeline | boxed
     page: str = "A4"                # A4 | Letter
-    fit_pages: int = 0              # 0 = off; 1/2 = shrink spacing + fonts until it fits that many pages
-    side_position: str = "left"     # left | right (split + sidebar templates)
+    fit_pages: int = 0              # 0 = off (natural multi-page); 1/2/3 = shrink spacing + fonts until it fits
+    multipage_mode: str = "full_width"  # full_width | keep_columns (page 2+ behaviour in two-column layouts)
+    side_position: str = "left"     # left | right (two-column templates)
     margin: float = 16.0            # mm (outer margin)
     sidebar_width: float = 32.0     # % of the page width (two-column templates)
     column_gap: float = 7.0         # mm
@@ -132,7 +231,7 @@ class Style:
     text_color: str = "#222222"
     muted_color: str = "#666666"
     sidebar_bg: str = "#F1F4F6"
-    header_bg: str = ""             # banner template; empty -> accent
+    header_bg: str = ""             # banner / card_header template; empty -> accent
     page_bg: str = "#FFFFFF"
     # typography
     font: str = "Arial"
@@ -141,6 +240,7 @@ class Style:
     line_spacing: float = 1.28
     section_gap: float = 13.0       # pt before a section
     item_gap: float = 6.0           # pt between entries
+    paragraph_gap: float = 2.0      # pt extra space between paragraphs / bullets
     name_size: float = 28.0
     name_align: str = "left"        # left | center | right
     name_caps: bool = False
@@ -149,23 +249,27 @@ class Style:
     name_color: str = "text"        # text | accent
     text_align: str = "left"        # left | justify (paragraphs)
     accent_bar: str = "none"        # none | top | bottom | left | right (thin stripe on the page edge)
+    page_border: str = "none"       # none | thin | double | accent
+    header_divider: str = "none"    # none | line | thick | double | dots
+    corner_radius: float = 4.0      # pt (0-10) for tags, cards, boxes
     # section headings
     heading_style: str = "underline"  # underline | bar | plain | filled | boxed | dotted | sideline | overline
     heading_caps: bool = True
     heading_size: float = 10.5
+    heading_tracking: float = 0.0   # pt extra letter spacing on section headings
     heading_color: str = ""         # empty -> accent
     # entries
     date_position: str = "right"    # right | inline | below | left
     date_style: str = "muted"       # muted | italic | accent | bold
     entry_divider: bool = False     # thin line between entries
-    bullet: str = "•"               # • – › none
+    bullet: str = "•"               # • – › ▪ ▸ ✓ none
     title_bold: bool = True
     org_style: str = "italic"       # italic | bold | plain | accent
     show_location: bool = True
     # skills / languages
-    skill_style: str = "tags"       # tags | bars | dots | text | comma
+    skill_style: str = "tags"       # tags | pills_outlined | bars | dots | stars | text | comma
     # contact + photo
-    contact_style: str = "icons"    # icons | text | inline | stacked
+    contact_style: str = "icons"    # icons | text | pills
     show_photo: bool = True
     photo_shape: str = "circle"     # circle | rounded | square
     photo_size: float = 32.0        # mm
@@ -174,6 +278,9 @@ class Style:
     photo_zoom: float = 1.0         # 1 = whole square, higher = tighter crop
     photo_x: float = 0.5            # crop focus 0-1 (left -> right)
     photo_y: float = 0.35           # crop focus 0-1 (top -> bottom)
+    # cover letter
+    show_photo_in_cover: bool = False
+    cover_font_size: float = 10.5
     # misc
     link_style: str = "accent"      # accent | underline | plain
     footer: str = "none"            # none | page | name | both
@@ -188,6 +295,7 @@ class CV:
     profile: Profile = field(default_factory=Profile)
     sections: list[Section] = field(default_factory=list)
     style: Style = field(default_factory=Style)
+    cover_letter: CoverLetter = field(default_factory=CoverLetter)
 
     def section_title(self, s: Section) -> str:
         t = TITLES.get(self.style.language, TITLES["en"])
@@ -209,11 +317,12 @@ def cv_to_dict(cv: CV) -> dict:
 
 
 def cv_from_dict(d: dict) -> CV:
-    cv = _build(CV, {k: v for k, v in d.items() if k not in ("profile", "sections", "style")})
+    cv = _build(CV, {k: v for k, v in d.items() if k not in ("profile", "sections", "style", "cover_letter")})
     p = dict(d.get("profile") or {})
     p["links"] = [_build(Link, x) for x in p.get("links") or []]
     cv.profile = _build(Profile, p)
     cv.style = _build(Style, d.get("style") or {})
+    cv.cover_letter = _build(CoverLetter, d.get("cover_letter") or {})
     cv.sections = []
     for sd in d.get("sections") or []:
         sd = dict(sd)
@@ -345,6 +454,25 @@ def sample_cv() -> CV:
         Section(type="interests", column="side", items=[Item(title="Cycling"), Item(title="Chess"),
                                                          Item(title="Photography")]),
     ]
+    cv.cover_letter = CoverLetter(
+        enabled=True,
+        recipient_name="Hiring Team",
+        company="Acme Engineering",
+        company_address="Berlin, Germany",
+        subject="Application for Senior Software Engineer",
+        salutation="Dear Hiring Team,",
+        body=(
+            "I am excited to apply for the **Senior Software Engineer** role at **Acme Engineering**. "
+            "With over 8 years of experience building reliable web platforms and developer tooling, "
+            "I enjoy turning complex, ambiguous problems into clean, maintainable systems.\n\n"
+            "At Northwind Labs, I led a team of 5 engineers migrating a legacy monolith to modular services, "
+            "cutting deployment time by **70%**, and designed an internal metrics platform used daily by "
+            "40+ engineers. Previously at Contoso, I reduced API p95 latency from 900 ms to 180 ms.\n\n"
+            "I would welcome the opportunity to bring this mix of architectural ownership and hands-on "
+            "mentorship to Acme Engineering. Thank you for your time and consideration."
+        ),
+        closing="Sincerely,",
+    )
     return cv
 
 

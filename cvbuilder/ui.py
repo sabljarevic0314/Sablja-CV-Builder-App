@@ -1,4 +1,4 @@
-"""Flet UI: editor on the left (Content / Style tabs), live PDF preview on the right."""
+"""Flet UI: editor on the left (Content / Cover Letter / Style / Tips tabs), live PDF preview on the right."""
 
 from __future__ import annotations
 
@@ -9,46 +9,57 @@ import json
 import os
 import shutil
 import time
+import webbrowser
 from pathlib import Path
 
 import flet as ft
 
+from . import __version__
 from . import model as M
 from .presets import PALETTES, PRESETS
-from .render import TEMPLATES, available_fonts, lum, pdf_to_png, render_pdf
+from .render import (TEMPLATES, available_fonts, lum, pdf_to_png, render_combined_pdf,
+                     render_cover_letter_pdf, render_pdf)
+from .tips import TIPS_GUIDE, audit_cv
 
 ROOT = Path(__file__).resolve().parent.parent
 ICON_ICO, ICON_PNG = ROOT / "assets" / "icon.ico", ROOT / "assets" / "icon.png"
+KOFI_URL = "https://ko-fi.com/sabljarevic"
 TINY_PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 
-SWATCHES = ["#111111", "#33383D", "#4A6572", "#1B3A6B", "#1F6F8B", "#0F8B8D", "#2F6B4F", "#5B8C2A", "#B07D1A",
-            "#D9622B", "#C0392B", "#8A1C3B", "#C2456B", "#5B3FA0", "#7A4EAB", "#1F2A37", "#0F1720", "#F1F4F6",
-            "#EAF2F5", "#FBEEE6", "#F6E9ED", "#E9F2EC", "#FFFFFF", "#666666"]
-# kept when a preset is applied: the user's own choices about photo / page / language
-KEEP_ON_PRESET = {"show_photo", "language", "page", "fit_pages", "footer", "photo_position", "photo_zoom", "photo_x",
-                  "photo_y", "margin"}
+SWATCHES = ["#111111", "#33383D", "#4A6572", "#1B3A6B", "#1F6F8B", "#0F8B8D", "#2F6B4F", "#059669", "#5B8C2A",
+            "#B07D1A", "#B45309", "#D9622B", "#C0392B", "#E11D48", "#8A1C3B", "#C2456B", "#4338CA", "#5B3FA0",
+            "#7A4EAB", "#5C4033", "#1E293B", "#0F1720", "#F1F4F6", "#EAF2F5", "#E6F7F1", "#FBEEE6", "#F6E9ED",
+            "#E9F2EC", "#F8FAFC", "#FCFBF8", "#FFFFFF", "#666666"]
+# kept when a preset is applied: the user's own choices about photo / page / language / multipage
+KEEP_ON_PRESET = {"show_photo", "language", "page", "fit_pages", "multipage_mode", "footer", "photo_position",
+                  "photo_zoom", "photo_x", "photo_y", "margin", "show_photo_in_cover", "cover_font_size"}
 
 OPT = {
     "heading_style": [("underline", "Underline"), ("overline", "Overline"), ("bar", "Left bar"), ("filled", "Filled band"),
                       ("boxed", "Boxed"), ("dotted", "Dotted line"), ("sideline", "Line beside title"), ("plain", "Plain")],
     "date_position": [("right", "Right-aligned"), ("below", "Below title"), ("inline", "Inline"), ("left", "Left column (timeline)")],
     "date_style": [("muted", "Muted"), ("italic", "Italic"), ("accent", "Accent colour"), ("bold", "Bold")],
-    "bullet": [("•", "Dot  •"), ("–", "Dash  –"), ("›", "Arrow  ›"), ("none", "None")],
+    "bullet": [("•", "Dot  •"), ("–", "Dash  –"), ("›", "Arrow  ›"), ("▪", "Square  ▪"), ("▸", "Triangle  ▸"),
+               ("✓", "Check  ✓"), ("none", "None")],
     "org_style": [("italic", "Italic"), ("bold", "Bold"), ("plain", "Plain"), ("accent", "Accent colour")],
-    "skill_style": [("tags", "Tags"), ("bars", "Level bars"), ("dots", "Level dots"), ("text", "Plain list"), ("comma", "One line")],
-    "contact_style": [("icons", "Icons"), ("text", "Text only")],
+    "skill_style": [("tags", "Filled tags"), ("pills_outlined", "Outlined pills"), ("bars", "Level bars"),
+                    ("dots", "Level dots"), ("stars", "5-star rating"), ("text", "Plain list"), ("comma", "One line")],
+    "contact_style": [("icons", "Icons"), ("pills", "Icon pills"), ("text", "Text only")],
     "photo_shape": [("circle", "Circle"), ("rounded", "Rounded square"), ("square", "Square")],
     "photo_position": [("auto", "Automatic"), ("right", "Right of name"), ("left", "Left of name"), ("top", "Above name")],
     "name_align": [("left", "Left"), ("center", "Centre"), ("right", "Right")],
     "name_color": [("text", "Text colour"), ("accent", "Accent colour")],
     "text_align": [("left", "Left"), ("justify", "Justified")],
     "accent_bar": [("none", "None"), ("top", "Top"), ("bottom", "Bottom"), ("left", "Left edge"), ("right", "Right edge")],
+    "page_border": [("none", "None"), ("thin", "Thin frame"), ("double", "Double frame"), ("accent", "Accent frame")],
+    "header_divider": [("none", "None"), ("line", "Thin line"), ("thick", "Thick accent"), ("double", "Double line"), ("dots", "Dotted line")],
     "link_style": [("accent", "Accent colour"), ("underline", "Accent + underline"), ("plain", "Plain")],
     "footer": [("none", "None"), ("page", "Page numbers"), ("name", "Name"), ("both", "Name + page numbers")],
     "page": [("A4", "A4"), ("Letter", "US Letter")],
     "side_position": [("left", "Left"), ("right", "Right")],
     "dark_sidebar_text": [("auto", "Automatic"), ("light", "Light text"), ("dark", "Dark text")],
-    "fit_pages": [(0, "Off"), (1, "1 page"), (2, "2 pages")],
+    "fit_pages": [(0, "Multi-page (auto)"), (1, "Fit to 1 page"), (2, "Fit to 2 pages"), (3, "Fit to 3 pages")],
+    "multipage_mode": [("full_width", "Page 2+ full width (clean)"), ("keep_columns", "Keep sidebar on all pages")],
     "cols": [(1, "1 column"), (2, "2 columns"), (3, "3 columns")],
 }
 LABELS = {  # field labels per section type: (title, subtitle)
@@ -56,7 +67,7 @@ LABELS = {  # field labels per section type: (title, subtitle)
     "projects": ("Project", "Role / link text"), "volunteering": ("Role", "Organisation"),
     "publications": ("Title", "Publisher / venue"), "references": ("Name", "Position, company"),
 }
-TWO_COL = ("split", "banner_split", "sidebar", "sidebar_name")
+TWO_COL = ("split", "banner_split", "minimal_split", "sidebar", "sidebar_name")
 SIDEBAR_TPL = ("sidebar", "sidebar_name")
 
 
@@ -99,13 +110,16 @@ class App:
     def __init__(self, page: ft.Page):
         self.page = page
         self.store = M.Store()
-        self.tab = "content"
+        self.tab = "content"          # content | cover | style | tips
+        self.preview_mode = "cv"      # cv | cover | combined
         self.open_sections: set[str] = set()
         self.open_items: set[str] = set()
         self.open_groups: set[str] = {"Layout", "Presets"}
+        self.open_tips: set[str] = {TIPS_GUIDE[0][0]}
         self.dirty = False
         self.rendering = False
         self.last_pdf: bytes = b""
+        self.last_page_count: int = 1
         self.zoom = 0.9
         self._pngs: list[bytes] = []
         self.fp = ft.FilePicker()
@@ -121,15 +135,18 @@ class App:
         self._thumb_cache: dict[str, bytes] = {}
         self._thumb_token = 0
         # widgets
-        self.cv_pick = ft.Dropdown(dense=True, width=220, on_select=self._pick_cv)
+        self.cv_pick = ft.Dropdown(dense=True, width=200, on_select=self._pick_cv)
         self.status = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
         self.pages_col = ft.Column(spacing=16, horizontal_alignment=ft.CrossAxisAlignment.CENTER)
         self.preview = ft.Column([self.pages_col], scroll=ft.ScrollMode.AUTO, expand=True,
                                  horizontal_alignment=ft.CrossAxisAlignment.CENTER)
         self.editor = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True, spacing=10)
-        self.tab_btns = ft.Row(spacing=6)
-        self.undo_btn = ft.IconButton(ft.Icons.UNDO, tooltip="Undo", on_click=self.do_undo, disabled=True)
-        self.redo_btn = ft.IconButton(ft.Icons.REDO, tooltip="Redo", on_click=self.do_redo, disabled=True)
+        self.tab_btns = ft.Row(spacing=5, wrap=True)
+        self.mode_btns = ft.Row(spacing=4)
+        self.zoom_slider = ft.Slider(min=0.5, max=1.5, value=self.zoom, divisions=20, on_change=self._set_zoom, width=160)
+        self.zoom_lbl = ft.Text("90%", size=12, width=38, color=ft.Colors.ON_SURFACE_VARIANT)
+        self.undo_btn = ft.IconButton(ft.Icons.UNDO, tooltip="Undo (Ctrl+Z)", on_click=self.do_undo, disabled=True)
+        self.redo_btn = ft.IconButton(ft.Icons.REDO, tooltip="Redo (Ctrl+Y)", on_click=self.do_redo, disabled=True)
 
     # ------------------------------------------------------------------------------------ state / io
     def _initial_cv(self) -> M.CV:
@@ -185,6 +202,13 @@ class App:
             self.undo.append(M.cv_to_dict(self.cv))
             self._restore(self.redo.pop())
 
+    def _render_active(self, snap: M.CV) -> tuple[bytes, int]:
+        if self.preview_mode == "cover":
+            return render_cover_letter_pdf(snap)
+        if self.preview_mode == "combined":
+            return render_combined_pdf(snap)
+        return render_pdf(snap)
+
     async def _render_loop(self) -> None:
         try:
             while self.dirty:
@@ -193,20 +217,26 @@ class App:
                 d = M.cv_to_dict(self.cv)
                 snap = M.cv_from_dict(d)
                 self._snap = d
+                mode = self.preview_mode
                 try:
-                    pdf, n = await asyncio.to_thread(render_pdf, snap)
+                    pdf, n = await asyncio.to_thread(self._render_active, snap)
                     pngs = await asyncio.to_thread(pdf_to_png, pdf, 1.6)
                     await asyncio.to_thread(self.store.save, snap)
-                    self.store.set_state(last=snap.id)
+                    await asyncio.to_thread(self.store.set_state, last=snap.id)
                 except Exception as err:  # keep the last good preview, show the problem
                     self.status.value = f"Render error: {err}"
                     self.status.color = ft.Colors.ERROR
                     self.page.update()
                     continue
                 self.last_pdf = pdf
-                self.status.value = f"{n} page{'s' if n != 1 else ''} · saved"
+                if mode == "cv":
+                    self.last_page_count = n
+                label = {"cv": "CV", "cover": "Cover Letter", "combined": "Combined"}.get(mode, "CV")
+                self.status.value = f"{label} · {n} page{'s' if n != 1 else ''} · saved"
                 self.status.color = ft.Colors.ON_SURFACE_VARIANT
                 self._show_pages(pngs)
+                if self.tab == "tips":
+                    self.build_editor()
                 self.page.update()
         finally:
             self.rendering = False
@@ -221,10 +251,33 @@ class App:
             for b in pngs]
 
     def _set_zoom(self, e) -> None:
-        self.zoom = e.control.value
+        self._apply_zoom(e.control.value)
+
+    def _apply_zoom(self, z: float) -> None:
+        self.zoom = max(0.5, min(1.5, round(z, 2)))
+        self.zoom_slider.value = self.zoom
+        self.zoom_lbl.value = f"{int(round(self.zoom * 100))}%"
         if self._pngs:
             self._show_pages(self._pngs)
-            self.page.update()
+        self.page.update()
+
+    def set_preview_mode(self, mode: str) -> None:
+        if mode == self.preview_mode:
+            return
+        self.preview_mode = mode
+        self._refresh_mode_btns()
+        self.dirty = True
+        if not self.rendering:
+            self.rendering = True
+            self.page.run_task(self._render_loop)
+        self.page.update()
+
+    def _refresh_mode_btns(self) -> None:
+        self.mode_btns.controls = [
+            (ft.FilledTonalButton if self.preview_mode == k else ft.TextButton)(
+                lbl, on_click=lambda e, k=k: self.set_preview_mode(k))
+            for k, lbl in (("cv", "CV"), ("cover", "Cover Letter"), ("combined", "Combined"))
+        ]
 
     # ------------------------------------------------------------------------------------- widgets
     def tf(self, label, obj, attr, multiline=False, **kw) -> ft.TextField:
@@ -258,7 +311,9 @@ class App:
         return ft.Switch(label=label, value=bool(getattr(obj, attr)), on_change=ch)
 
     def slider(self, label, obj, attr, lo, hi, step, fmt="{:.1f}") -> ft.Column:
-        val = ft.Text(fmt.format(getattr(obj, attr)), size=12, color=ft.Colors.ON_SURFACE_VARIANT)
+        cur = float(getattr(obj, attr))
+        clamped = max(lo, min(hi, cur))
+        val = ft.Text(fmt.format(clamped), size=12, color=ft.Colors.ON_SURFACE_VARIANT)
 
         def ch(e):
             v = round(e.control.value / step) * step
@@ -267,7 +322,7 @@ class App:
             self.page.update()
             self.changed()
         return ft.Column([ft.Row([ft.Text(label, size=13, expand=True), val]),
-                          ft.Slider(min=lo, max=hi, value=float(getattr(obj, attr)),
+                          ft.Slider(min=lo, max=hi, value=clamped,
                                     divisions=max(1, int(round((hi - lo) / step))), on_change=ch)], spacing=0)
 
     def color_row(self, label, obj, attr, allow_empty=False, empty_hint="") -> ft.Row:
@@ -309,7 +364,7 @@ class App:
                                 border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT), on_click=lambda ev, c=c: choose(c))
                    for c in SWATCHES]
             self.page.show_dialog(ft.AlertDialog(
-                title=ft.Text(label), content=ft.Container(ft.Row(sws, wrap=True, spacing=8, run_spacing=8), width=330),
+                title=ft.Text(label), content=ft.Container(ft.Row(sws, wrap=True, spacing=8, run_spacing=8), width=350),
                 actions=[ft.TextButton("Close", on_click=lambda ev: self.page.pop_dialog())]))
         box.on_click = open_dialog
         paint()
@@ -390,7 +445,7 @@ class App:
                                              allowed_extensions=["jpg", "jpeg", "png", "webp"],
                                              file_type=ft.FilePickerFileType.CUSTOM)
             if files and files[0].path:
-                dst = M.data_dir() / "photos"
+                dst = self.store.root / "photos"
                 dst.mkdir(exist_ok=True)
                 target = dst / f"{cv.id}{Path(files[0].path).suffix.lower()}"
                 shutil.copyfile(files[0].path, target)
@@ -429,6 +484,7 @@ class App:
 
         def add_link(e):
             p.links.append(M.Link())
+            self.changed()
             self.rebuild()
         prof = self.group(
             "Personal details",
@@ -491,6 +547,7 @@ class App:
         def vis(e):
             sec.visible = bool(e.control.value)
             self.changed()
+            self.rebuild()
 
         def dup(e):
             c = M.clone_cv(M.CV(sections=[sec])).sections[0]
@@ -509,7 +566,12 @@ class App:
                 title=ft.Text("Delete section?"), content=ft.Text(f"'{cv.section_title(sec)}' and its content will be removed."),
                 actions=[ft.TextButton("Cancel", on_click=lambda ev: self.page.pop_dialog()),
                          ft.FilledButton("Delete", on_click=yes)]))
-        tag = "  ·  side column" if two_col and sec.column == "side" else ""
+        tags = []
+        if two_col and sec.column == "side":
+            tags.append("side column")
+        if sec.page_break:
+            tags.append("new page")
+        tag = ("  ·  " + " · ".join(tags)) if tags else ""
         head = ft.Row([
             ft.Icon(ft.Icons.EXPAND_LESS if opened else ft.Icons.EXPAND_MORE),
             ft.Text(cv.section_title(sec) + tag, size=15, weight=ft.FontWeight.W_600, expand=True),
@@ -522,19 +584,24 @@ class App:
         header = ft.Container(head, on_click=toggle, ink=True, border_radius=12, padding=ft.Padding.only(left=8, right=2))
         body: list[ft.Control] = []
         if opened:
+            lang_titles = M.TITLES.get(cv.style.language, M.TITLES["en"])
             row1 = [self.tf("Section title (empty = default)", sec, "title", expand=True,
-                            hint_text=M.TITLES[cv.style.language].get(sec.type, ""))]
+                            hint_text=lang_titles.get(sec.type, ""))]
             if two_col:
                 row1.append(self.dd("Column", sec, "column", [("main", "Main"), ("side", "Side column")], width=150, rebuild=True))
             body.append(ft.Container(ft.Row(row1, spacing=8), padding=ft.Padding.symmetric(horizontal=8)))
             extra = []
             if sec.kind == "skill":
                 gl = dict(OPT["skill_style"]).get(cv.style.skill_style, "")
-                extra.append(self.dd("Display", sec, "skill_style", [("", f"Same as global ({gl})")] + OPT["skill_style"], expand=True))
+                extra.append(self.dd("Display", sec, "skill_style", [("", f"Same as global ({gl})")] + OPT["skill_style"],
+                                     expand=True, rebuild=True))
             if sec.kind == "list" or (sec.kind == "skill" and (sec.skill_style or cv.style.skill_style) == "text"):
                 extra.append(self.dd("Columns", sec, "cols", OPT["cols"], width=150))
             if extra:
                 body.append(ft.Container(ft.Row(extra, spacing=8), padding=ft.Padding.symmetric(horizontal=8)))
+            body.append(ft.Container(
+                self.sw("Start this section on a new page (multi-page CV)", sec, "page_break", rebuild=True),
+                padding=ft.Padding.symmetric(horizontal=8)))
             body += self.section_body(sec)
         return ft.Container(ft.Column([header, *body], spacing=8), padding=ft.Padding.symmetric(horizontal=6, vertical=6),
                             border_radius=14, bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
@@ -580,6 +647,7 @@ class App:
         def vis(e):
             it.visible = bool(e.control.value)
             self.changed()
+            self.rebuild()
         ctl = [ft.IconButton(ft.Icons.ARROW_UPWARD, icon_size=16, on_click=lambda e: self._move(sec.items, n, -1), tooltip="Move up"),
                ft.IconButton(ft.Icons.ARROW_DOWNWARD, icon_size=16, on_click=lambda e: self._move(sec.items, n, 1), tooltip="Move down"),
                ft.IconButton(ft.Icons.CONTENT_COPY, icon_size=16, on_click=dup, tooltip="Duplicate"),
@@ -601,7 +669,9 @@ class App:
             (self.open_items.discard if it.id in self.open_items else self.open_items.add)(it.id)
             self.rebuild()
         summary = (it.title or "New item") + (f"  —  {it.subtitle}" if it.subtitle else "")
-        dates = f"{it.start} – {it.end or ('present' if it.current else '')}".strip(" –") if it.start or it.end else ""
+        end_lbl = self.cv.present_word() if it.current else it.end.strip()
+        start_lbl = it.start.strip()
+        dates = f"{start_lbl} – {end_lbl}" if (start_lbl and end_lbl) else (start_lbl or end_lbl)
         head = ft.Container(ft.Row([
             ft.Icon(ft.Icons.EXPAND_LESS if opened else ft.Icons.EXPAND_MORE, size=20),
             ft.Column([ft.Text(summary, weight=ft.FontWeight.W_600, size=13, max_lines=1),
@@ -613,6 +683,7 @@ class App:
             def cur(e):
                 it.current = bool(e.control.value)
                 self.changed()
+                self.rebuild()
 
             def bl(e):
                 it.bullets = [x.lstrip("-•– ").rstrip() for x in (e.control.value or "").splitlines() if x.strip()]
@@ -622,12 +693,93 @@ class App:
             inner += [
                 self.tf(lt, it, "title"),
                 ft.Row([self.tf(ls, it, "subtitle", expand=3), self.tf("Location", it, "location", expand=2)], spacing=8),
-                ft.Row([self.tf("Start", it, "start", expand=1), self.tf("End", it, "end", expand=1),
+                ft.Row([self.tf("Start", it, "start", expand=1),
+                        self.tf("End", it, "end", expand=1, disabled=it.current,
+                                hint_text=self.cv.present_word() if it.current else None),
                         ft.Switch(label="Current", value=it.current, on_change=cur)], spacing=8),
                 self.tf("Description  (**bold**, *italic*)", it, "text", multiline=True),
                 bullets, self.tf("Link (optional)", it, "url")]
         return ft.Container(ft.Column(inner, spacing=8), padding=8, border_radius=10,
                             border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT), opacity=1.0 if it.visible else 0.55)
+
+    # ----------------------------------------------------------------------------- cover letter tab
+    def cover_tab(self) -> list[ft.Control]:
+        cv, cl, s = self.cv, self.cv.cover_letter, self.cv.style
+
+        def apply_template(key: str):
+            tpl = M.COVER_LETTER_TEMPLATES[key]
+            def do_apply():
+                cl.enabled = True
+                cl.subject = tpl["subject"]
+                cl.salutation = tpl["salutation"]
+                cl.body = tpl["body"]
+                cl.closing = tpl["closing"]
+                self.changed()
+                self.rebuild()
+                if self.preview_mode == "cv":
+                    self.set_preview_mode("cover")
+
+            if (cl.body or "").strip():
+                def yes(ev):
+                    self.page.pop_dialog()
+                    do_apply()
+                self.page.show_dialog(ft.AlertDialog(
+                    title=ft.Text("Replace cover letter text?"),
+                    content=ft.Text(f"Load the '{tpl['label']}' starter template? Your current cover letter text will be replaced."),
+                    actions=[ft.TextButton("Cancel", on_click=lambda ev: self.page.pop_dialog()),
+                             ft.FilledButton("Load template", on_click=yes)]))
+            else:
+                do_apply()
+
+        tpl_btns = ft.Row([
+            ft.OutlinedButton(t["label"], on_click=lambda e, k=k: apply_template(k))
+            for k, t in M.COVER_LETTER_TEMPLATES.items()
+        ], wrap=True, spacing=6, run_spacing=6)
+
+        preview_actions = ft.Row([
+            ft.FilledTonalButton("Preview Cover Letter", icon=ft.Icons.VISIBILITY,
+                                 on_click=lambda e: self.set_preview_mode("cover")),
+            ft.FilledTonalButton("Preview Combined (CL + CV)", icon=ft.Icons.LIBRARY_BOOKS,
+                                 on_click=lambda e: self.set_preview_mode("combined")),
+        ], wrap=True, spacing=8)
+
+        return [
+            self.group(
+                "Matching Cover Letter",
+                ft.Text("Automatically matches your CV's header, fonts, accent colour, and page margins. "
+                        "Export it standalone or combined with your CV using the preview switcher on the right.",
+                        size=12, color=ft.Colors.ON_SURFACE_VARIANT),
+                preview_actions,
+                ft.Text("Starter templates", size=12, weight=ft.FontWeight.W_600),
+                tpl_btns,
+                icon=ft.Icons.MAIL_OUTLINE,
+            ),
+            self.group(
+                "Recipient & date",
+                ft.Row([self.tf("Recipient name", cl, "recipient_name", expand=1, hint_text="Hiring Manager"),
+                        self.tf("Recipient title", cl, "recipient_title", expand=1, hint_text="Engineering Manager")], spacing=8),
+                ft.Row([self.tf("Company", cl, "company", expand=2),
+                        self.tf("Date (empty = today)", cl, "date", expand=1)], spacing=8),
+                self.tf("Company address (optional)", cl, "company_address", multiline=True, min_lines=1, max_lines=3),
+                icon=ft.Icons.BUSINESS,
+            ),
+            self.group(
+                "Letter content",
+                self.tf("Subject line (optional)", cl, "subject", hint_text="Application for Senior Software Engineer"),
+                self.tf("Salutation", cl, "salutation", hint_text="Dear Hiring Manager,"),
+                self.tf("Body  (blank line = new paragraph; **bold** and *italic* supported)", cl, "body",
+                        multiline=True, min_lines=8, max_lines=18),
+                ft.Row([self.tf("Closing", cl, "closing", expand=1, hint_text="Sincerely,"),
+                        self.tf("Signature (empty = your name)", cl, "signature", expand=1)], spacing=8),
+                icon=ft.Icons.EDIT_DOCUMENT,
+            ),
+            self.group(
+                "Cover letter appearance",
+                self.slider("Body font size (pt)", s, "cover_font_size", 8.5, 13.0, 0.5),
+                self.sw("Show profile photo in cover letter header", s, "show_photo_in_cover"),
+                icon=ft.Icons.TUNE,
+            ),
+        ]
 
     # ---------------------------------------------------------------------------------- style tab
     def style_tab(self) -> list[ft.Control]:
@@ -656,6 +808,21 @@ class App:
                 self.changed()
                 self.rebuild()
             return go
+
+        def reset_style(e):
+            def yes(ev):
+                self.page.pop_dialog()
+                keep = {k: getattr(s, k) for k in ("show_photo", "language", "page")}
+                cv.style = M.Style(**keep)
+                self.changed()
+                self.rebuild()
+                self.toast("Style reset to defaults")
+            self.page.show_dialog(ft.AlertDialog(
+                title=ft.Text("Reset style to defaults?"),
+                content=ft.Text("Your CV content and cover letter will stay untouched."),
+                actions=[ft.TextButton("Cancel", on_click=lambda ev: self.page.pop_dialog()),
+                         ft.FilledButton("Reset style", on_click=yes)]))
+
         layouts = self.gallery([(label, variant(cv, {"template": t}), s.template == t, pick_layout(t))
                                 for t, label in TEMPLATES])
         presets = self.gallery([(n, variant(cv, p, KEEP_ON_PRESET), False, pick_preset(n)) for n, p in PRESETS.items()])
@@ -663,7 +830,7 @@ class App:
         def pal(name, acc, tint):
             def go(e):
                 s.accent = acc
-                if s.template == "banner" or s.template == "banner_split":
+                if s.template in ("banner", "banner_split", "card_header"):
                     s.header_bg = ""
                 if s.template in SIDEBAR_TPL and lum(s.sidebar_bg) >= 0.36:
                     s.sidebar_bg = tint
@@ -679,17 +846,19 @@ class App:
                        *([d("Side column position", s, "side_position", OPT["side_position"])] if two else []),
                        *([self.slider("Side column width (%)", s, "sidebar_width", 20, 50, 1, "{:.0f}")] if two else []),
                        *([self.slider("Column gap (mm)", s, "column_gap", 3, 14, 1, "{:.0f}")] if two and not sidebar else []),
+                       *([d("Multi-page (Page 2+)", s, "multipage_mode", OPT["multipage_mode"])] if two else []),
                        icon=ft.Icons.VIEW_QUILT, collapsible=True,
-                       hint="Click a layout. Thumbnails show your own CV." + ("  Tip: move sections to the side column in the Content tab." if two else "")),
+                       hint="Click any of the 10 layouts. Thumbnails preview your own CV."
+                       + ("  Tip: move sections between Main and Side column in Content." if two else "")),
             self.group("Presets", presets, icon=ft.Icons.AUTO_AWESOME, collapsible=True,
-                       hint="One-click looks - they keep your photo choice, language and page size."),
+                       hint="22 one-click looks — they keep your photo choice, language, and page size."),
             self.group("Colours", ft.Text("Accent palettes", size=12, color=ft.Colors.ON_SURFACE_VARIANT), palettes,
                        self.color_row("Accent", s, "accent"), self.color_row("Text", s, "text_color"),
                        self.color_row("Muted text", s, "muted_color"),
                        *([self.color_row("Sidebar background", s, "sidebar_bg"),
                           d("Sidebar text", s, "dark_sidebar_text", OPT["dark_sidebar_text"])] if sidebar else []),
-                       *([self.color_row("Banner colour", s, "header_bg", True, "same as accent")]
-                         if s.template in ("banner", "banner_split") else []),
+                       *([self.color_row("Banner / card colour", s, "header_bg", True, "same as accent / tint")]
+                         if s.template in ("banner", "banner_split", "card_header") else []),
                        self.color_row("Heading colour", s, "heading_color", True, "same as accent"),
                        self.color_row("Page background", s, "page_bg"), icon=ft.Icons.PALETTE, collapsible=True),
             self.group("Typography", d("Font", s, "font", font_opts), d("Heading font", s, "heading_font", hfont_opts),
@@ -697,6 +866,7 @@ class App:
                        self.slider("Line spacing", s, "line_spacing", 1.0, 1.7, 0.02, "{:.2f}"),
                        self.slider("Space between sections (pt)", s, "section_gap", 4, 30, 1, "{:.0f}"),
                        self.slider("Space between entries (pt)", s, "item_gap", 1, 16, 1, "{:.0f}"),
+                       self.slider("Space between paragraphs / bullets (pt)", s, "paragraph_gap", 0, 8, 0.5),
                        d("Paragraph alignment", s, "text_align", OPT["text_align"]),
                        icon=ft.Icons.TEXT_FIELDS, collapsible=True),
             self.group("Name & header", d("Name alignment", s, "name_align", OPT["name_align"]),
@@ -705,9 +875,11 @@ class App:
                        self.slider("Headline size (pt)", s, "headline_size", 9, 18, 0.5),
                        ft.Row([self.sw("Name in capitals", s, "name_caps"), self.sw("Headline in capitals", s, "headline_caps")], wrap=True),
                        d("Contact details", s, "contact_style", OPT["contact_style"]),
+                       d("Header divider", s, "header_divider", OPT["header_divider"]),
                        icon=ft.Icons.BADGE, collapsible=True),
             self.group("Section headings", d("Style", s, "heading_style", OPT["heading_style"]),
                        self.slider("Size (pt)", s, "heading_size", 8, 16, 0.5),
+                       self.slider("Letter spacing (pt)", s, "heading_tracking", 0.0, 3.0, 0.2),
                        self.sw("Capital letters", s, "heading_caps"), icon=ft.Icons.TITLE, collapsible=True),
             self.group("Entries", d("Dates", s, "date_position", OPT["date_position"]),
                        d("Date look", s, "date_style", OPT["date_style"]),
@@ -717,7 +889,7 @@ class App:
                        icon=ft.Icons.WORK, collapsible=True),
             self.group("Skills & languages", d("Display", s, "skill_style", OPT["skill_style"]),
                        icon=ft.Icons.STAR, collapsible=True,
-                       hint="Each section can override this in the Content tab. Bars/dots use each item's level."),
+                       hint="Each section can override this in the Content tab. Bars/dots/stars use each item's level."),
             self.group("Photo", self.sw("Show photo (off = photo-less version)", s, "show_photo"),
                        d("Shape", s, "photo_shape", OPT["photo_shape"]),
                        d("Position (header layouts)", s, "photo_position", OPT["photo_position"]),
@@ -728,21 +900,137 @@ class App:
                        self.slider("Focus: vertical", s, "photo_y", 0.0, 1.0, 0.02, "{:.2f}"),
                        icon=ft.Icons.PORTRAIT, collapsible=True),
             self.group("Page & extras", ft.Row([d("Page size", s, "page", OPT["page"], expand=True),
-                                                d("Fit to", s, "fit_pages", OPT["fit_pages"], expand=True)], spacing=8),
+                                                d("Pages / Fit", s, "fit_pages", OPT["fit_pages"], expand=True)], spacing=8),
                        self.slider("Page margin (mm)", s, "margin", 8, 28, 1, "{:.0f}"),
-                       d("Accent stripe on page edge", s, "accent_bar", OPT["accent_bar"]),
+                       self.slider("Corner roundness (pt)", s, "corner_radius", 0, 10, 0.5),
+                       ft.Row([d("Accent edge stripe", s, "accent_bar", OPT["accent_bar"], expand=True),
+                               d("Page border", s, "page_border", OPT["page_border"], expand=True)], spacing=8),
                        d("Footer", s, "footer", OPT["footer"]), d("Links", s, "link_style", OPT["link_style"]),
                        d("Language (section titles)", s, "language", list(M.LANGUAGES.items())),
+                       ft.Row([ft.OutlinedButton("Reset style to defaults", icon=ft.Icons.RESTART_ALT, on_click=reset_style)]),
                        icon=ft.Icons.TUNE, collapsible=True),
         ]
         return out
 
+    # ------------------------------------------------------------------------------ tips & audit tab
+    def _apply_fix(self, fix_id: str) -> None:
+        s = self.cv.style
+        if fix_id == "fix_contrast":
+            s.text_color = "#1A1A1A"
+            s.page_bg = "#FFFFFF"
+            self.changed()
+            self.rebuild()
+            self.toast("Text & page background set to high contrast")
+        elif fix_id == "fix_font_size":
+            s.font_size = 9.5
+            self.changed()
+            self.rebuild()
+            self.toast("Font size set to 9.5 pt")
+        elif fix_id == "fit_1":
+            s.fit_pages = 1
+            self.changed()
+            self.rebuild()
+            self.toast("Enabled 'Fit to 1 page'")
+        elif fix_id == "fit_2":
+            s.fit_pages = 2
+            self.changed()
+            self.rebuild()
+            self.toast("Enabled 'Fit to 2 pages'")
+        elif fix_id == "open_cover":
+            self.set_tab("cover")
+
+    def tips_tab(self) -> list[ft.Control]:
+        score, checks = audit_cv(self.cv, self.last_page_count)
+        score_col = ft.Colors.GREEN_600 if score >= 80 else (ft.Colors.AMBER_700 if score >= 55 else ft.Colors.RED_600)
+        verdict = ("Looking sharp and recruiter-ready!" if score >= 85 else
+                   "Strong start — a few quick tweaks will make it shine." if score >= 60 else
+                   "Let's fill in the essentials below to boost your CV.")
+
+        rows: list[ft.Control] = []
+        for item in checks:
+            ic, ic_col = {
+                "pass": (ft.Icons.CHECK_CIRCLE, ft.Colors.GREEN_600),
+                "warn": (ft.Icons.WARNING_AMBER_ROUNDED, ft.Colors.AMBER_700),
+                "tip": (ft.Icons.LIGHTBULB_OUTLINE, ft.Colors.BLUE_500),
+            }[item.status]
+            row_items: list[ft.Control] = [
+                ft.Icon(ic, size=18, color=ic_col),
+                ft.Column([
+                    ft.Text(item.title, size=13, weight=ft.FontWeight.W_600),
+                    ft.Text(item.detail, size=12, color=ft.Colors.ON_SURFACE_VARIANT),
+                ], spacing=1, expand=True),
+            ]
+            if item.fix_id:
+                row_items.append(ft.OutlinedButton(item.fix_label, on_click=lambda e, f=item.fix_id: self._apply_fix(f)))
+            rows.append(ft.Container(
+                ft.Row(row_items, spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=8), border_radius=10,
+                border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+            ))
+
+        audit_card = self.group(
+            f"Live CV Readiness Score — {score}%",
+            ft.ProgressBar(value=score / 100.0, color=score_col, height=8, border_radius=4),
+            ft.Text(verdict, size=12, color=ft.Colors.ON_SURFACE_VARIANT),
+            *rows,
+            icon=ft.Icons.VERIFIED_OUTLINED,
+        )
+
+        guide_cards: list[ft.Control] = [
+            ft.Text("CV & Career Tips & Tricks", size=15, weight=ft.FontWeight.W_600),
+        ]
+        for title, subtitle, bullets in TIPS_GUIDE:
+            opened = title in self.open_tips
+
+            def tog(e, t=title):
+                (self.open_tips.discard if t in self.open_tips else self.open_tips.add)(t)
+                self.rebuild()
+
+            hdr = ft.Container(
+                ft.Row([
+                    ft.Icon(ft.Icons.TIPS_AND_UPDATES, size=18, color=ft.Colors.PRIMARY),
+                    ft.Column([
+                        ft.Text(title, size=14, weight=ft.FontWeight.W_600),
+                        ft.Text(subtitle, size=11, color=ft.Colors.ON_SURFACE_VARIANT),
+                    ], spacing=0, expand=True),
+                    ft.Icon(ft.Icons.EXPAND_LESS if opened else ft.Icons.EXPAND_MORE),
+                ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                on_click=tog, ink=True, border_radius=8,
+            )
+            body: list[ft.Control] = [hdr]
+            if opened:
+                for b in bullets:
+                    body.append(ft.Row([
+                        ft.Text("•", size=13, color=ft.Colors.PRIMARY, weight=ft.FontWeight.BOLD),
+                        ft.Text(b, size=12, expand=True),
+                    ], spacing=6, vertical_alignment=ft.CrossAxisAlignment.START))
+            guide_cards.append(ft.Container(
+                ft.Column(body, spacing=6), padding=12, border_radius=12,
+                bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            ))
+
+        return [audit_card, *guide_cards]
+
     # ------------------------------------------------------------------------------------- shell
     def build_editor(self) -> None:
-        self.editor.controls = self.content_tab() if self.tab == "content" else self.style_tab()
+        if self.tab == "content":
+            self.editor.controls = self.content_tab()
+        elif self.tab == "cover":
+            self.editor.controls = self.cover_tab()
+        elif self.tab == "style":
+            self.editor.controls = self.style_tab()
+        else:
+            self.editor.controls = self.tips_tab()
+        score, _ = audit_cv(self.cv, self.last_page_count)
+        tabs = (
+            ("content", "Content", ft.Icons.EDIT_NOTE),
+            ("cover", "Cover Letter", ft.Icons.MAIL_OUTLINE),
+            ("style", "Style", ft.Icons.PALETTE),
+            ("tips", f"Tips · {score}%", ft.Icons.LIGHTBULB_OUTLINE),
+        )
         self.tab_btns.controls = [
             (ft.FilledButton if self.tab == k else ft.OutlinedButton)(label, icon=icon, on_click=lambda e, k=k: self.set_tab(k))
-            for k, label, icon in (("content", "Content", ft.Icons.EDIT_NOTE), ("style", "Style", ft.Icons.PALETTE))]
+            for k, label, icon in tabs]
         jobs = getattr(self, "_jobs", [])
         self._thumb_token += 1
         if self.tab == "style" and jobs:
@@ -831,12 +1119,48 @@ class App:
             title=ft.Text("Delete this CV?"), content=ft.Text(f"'{self.cv.name}' will be deleted permanently."),
             actions=[ft.TextButton("Cancel", on_click=lambda ev: self.page.pop_dialog()), ft.FilledButton("Delete", on_click=go)]))
 
-    async def export_pdf(self, e) -> None:
+    def open_donate(self, e=None) -> None:
+        def go_kofi(ev):
+            self.page.pop_dialog()
+            webbrowser.open(KOFI_URL)
+            self.toast("Opening Ko-fi — thank you for supporting free software!")
+
+        content = ft.Column([
+            ft.Text(f"Sablja CV Builder v{__version__}", size=15, weight=ft.FontWeight.W_600),
+            ft.Text(
+                "Sablja CV Builder is 100% free, offline, and open-source — no subscriptions, "
+                "no locked templates, no watermarks, and no account required.",
+                size=13,
+            ),
+            ft.Text(
+                "If this app helped you build your CV or land an interview, consider buying me a coffee "
+                "on Ko-fi to keep it free and maintained for everyone!",
+                size=13, color=ft.Colors.ON_SURFACE_VARIANT,
+            ),
+            ft.Container(
+                ft.Row([
+                    ft.Icon(ft.Icons.FAVORITE, color="#FF5E5B", size=18),
+                    ft.Text(KOFI_URL, size=12, weight=ft.FontWeight.W_600),
+                ], spacing=8),
+                padding=10, border_radius=8, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            ),
+        ], tight=True, spacing=10, width=420)
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text("Support Sablja CV Builder"),
+            content=content,
+            actions=[
+                ft.TextButton("Maybe later", on_click=lambda ev: self.page.pop_dialog()),
+                ft.FilledButton("Donate on Ko-fi", icon=ft.Icons.FAVORITE, on_click=go_kofi),
+            ],
+        ))
+
+    async def export_pdf(self, e=None) -> None:
         if not self.last_pdf:
             self.toast("Nothing rendered yet", error=True)
             return
         safe = "".join(c for c in (self.cv.profile.name or self.cv.name) if c.isalnum() or c in " -_").strip() or "CV"
-        path = await self.fp.save_file(dialog_title="Save CV as PDF", file_name=f"{safe} - CV.pdf",
+        suffix = {"cv": "CV", "cover": "Cover Letter", "combined": "Application"}.get(self.preview_mode, "CV")
+        path = await self.fp.save_file(dialog_title=f"Save {suffix} as PDF", file_name=f"{safe} - {suffix}.pdf",
                                        allowed_extensions=["pdf"], file_type=ft.FilePickerFileType.CUSTOM)
         if not path:
             return
@@ -850,17 +1174,33 @@ class App:
             self.toast(f"Couldn't save: {err}", error=True)
 
     def open_pdf(self, e) -> None:
-        if self.last_pdf:
-            p = M.data_dir() / "preview.pdf"
+        if not self.last_pdf:
+            self.toast("Nothing rendered yet", error=True)
+            return
+        p = self.store.root / "preview.pdf"
+        try:
             p.write_bytes(self.last_pdf)
-            os.startfile(p)  # noqa: S606 - user's own file, default PDF viewer
+        except OSError:
+            p = self.store.root / f"preview_{int(time.time())}.pdf"
+            try:
+                p.write_bytes(self.last_pdf)
+            except OSError as err:
+                self.toast(f"Couldn't open PDF: {err}", error=True)
+                return
+        os.startfile(p)  # noqa: S606 - user's own file, default PDF viewer
 
     async def export_json(self, e) -> None:
         path = await self.fp.save_file(dialog_title="Export CV data", file_name=f"{self.cv.name}.json",
                                        allowed_extensions=["json"], file_type=ft.FilePickerFileType.CUSTOM)
         if path:
-            M.export_json(self.cv, Path(path))
-            self.toast("CV data exported")
+            p = Path(path)
+            if p.suffix.lower() != ".json":
+                p = p.with_suffix(".json")
+            try:
+                M.export_json(self.cv, p)
+                self.toast(f"Exported {p.name}")
+            except OSError as err:
+                self.toast(f"Couldn't export: {err}", error=True)
 
     async def import_json(self, e) -> None:
         files = await self.fp.pick_files(dialog_title="Import CV data", allowed_extensions=["json"],
@@ -873,6 +1213,7 @@ class App:
                 return
             self.store.save(cv)
             self.load_cv(cv)
+            self.toast(f"Imported '{cv.name}'")
 
     def toggle_theme(self, e) -> None:
         dark = self.page.theme_mode != ft.ThemeMode.DARK
@@ -881,46 +1222,64 @@ class App:
         self.page.update()
 
     def on_key(self, e: ft.KeyboardEvent) -> None:
-        if e.ctrl and e.key.upper() == "Z":
+        k = (e.key or "").upper()
+        if e.ctrl and k == "Z":
             self.do_redo() if e.shift else self.do_undo()
-        elif e.ctrl and e.key.upper() == "Y":
+        elif e.ctrl and k == "Y":
             self.do_redo()
+        elif e.ctrl and k == "S":
+            self.store.save(self.cv)
+            self.toast("Saved")
+        elif e.ctrl and k == "E":
+            self.page.run_task(self.export_pdf)
 
     def build(self) -> None:
         self.refresh_cv_list()
+        self._refresh_mode_btns()
         self.build_editor()
         logo = logo_bytes()
+        donate_btn = ft.FilledTonalButton(
+            "Donate", icon=ft.Icons.FAVORITE, icon_color="#FF5E5B",
+            tooltip="Free & donation-based — support on Ko-fi", on_click=self.open_donate,
+        )
         bar = ft.Row([
             ft.Image(src=logo, width=30, height=30) if logo else ft.Icon(ft.Icons.DESCRIPTION, color=ft.Colors.PRIMARY),
             ft.Text("Sablja CV Builder", size=18, weight=ft.FontWeight.BOLD), self.cv_pick,
             ft.IconButton(ft.Icons.NOTE_ADD, tooltip="New CV (also: photo-less copy)", on_click=self.new_cv),
             ft.IconButton(ft.Icons.DRIVE_FILE_RENAME_OUTLINE, tooltip="Rename", on_click=self.rename_cv),
             ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Delete this CV", on_click=self.delete_cv),
-            ft.VerticalDivider(width=8), self.undo_btn, self.redo_btn, ft.VerticalDivider(width=8),
+            ft.VerticalDivider(width=6), self.undo_btn, self.redo_btn, ft.VerticalDivider(width=6),
             ft.IconButton(ft.Icons.FILE_UPLOAD_OUTLINED, tooltip="Import CV data (.json)", on_click=self.import_json),
             ft.IconButton(ft.Icons.FILE_DOWNLOAD_OUTLINED, tooltip="Export CV data (.json)", on_click=self.export_json),
             ft.Container(expand=True), self.status,
+            donate_btn,
             ft.IconButton(ft.Icons.BRIGHTNESS_6, tooltip="Light / night", on_click=self.toggle_theme),
             ft.OutlinedButton("Open PDF", icon=ft.Icons.OPEN_IN_NEW, on_click=self.open_pdf),
             ft.FilledButton("Export PDF", icon=ft.Icons.PICTURE_AS_PDF, on_click=self.export_pdf)],
             vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=4)
-        left = ft.Container(ft.Column([self.tab_btns, self.editor], spacing=10, expand=True), width=580,
+        left = ft.Container(ft.Column([self.tab_btns, self.editor], spacing=10, expand=True), width=600,
                             padding=ft.Padding.only(right=8))
-        zoom = ft.Row([ft.Icon(ft.Icons.ZOOM_IN, size=18),
-                       ft.Slider(min=0.5, max=1.5, value=self.zoom, divisions=20, on_change=self._set_zoom, width=200)],
-                      alignment=ft.MainAxisAlignment.CENTER)
-        right = ft.Container(ft.Column([zoom, self.preview], expand=True), expand=True, border_radius=14,
+        preview_bar = ft.Row([
+            self.mode_btns,
+            ft.Container(expand=True),
+            ft.IconButton(ft.Icons.REMOVE, icon_size=16, tooltip="Zoom out", on_click=lambda e: self._apply_zoom(self.zoom - 0.1)),
+            self.zoom_slider,
+            ft.IconButton(ft.Icons.ADD, icon_size=16, tooltip="Zoom in", on_click=lambda e: self._apply_zoom(self.zoom + 0.1)),
+            self.zoom_lbl,
+            ft.TextButton("Reset", on_click=lambda e: self._apply_zoom(0.9)),
+        ], vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=2)
+        right = ft.Container(ft.Column([preview_bar, self.preview], expand=True), expand=True, border_radius=14,
                              bgcolor=ft.Colors.SURFACE_CONTAINER, padding=8)
         self.page.add(ft.Column([bar, ft.Row([left, right], expand=True, spacing=8,
                                              vertical_alignment=ft.CrossAxisAlignment.STRETCH)], expand=True, spacing=6))
 
 
 async def main(page: ft.Page) -> None:
-    page.title = "Sablja CV Builder"
+    page.title = f"Sablja CV Builder v{__version__}"
     if ICON_ICO.exists():
         page.window.icon = str(ICON_ICO)
-    page.window.width, page.window.height = 1500, 920
-    page.window.min_width, page.window.min_height = 1100, 650
+    page.window.width, page.window.height = 1520, 920
+    page.window.min_width, page.window.min_height = 1120, 650
     page.padding = ft.Padding.symmetric(horizontal=12, vertical=8)
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.TEAL)
     page.dark_theme = ft.Theme(color_scheme_seed="#FF8A1F")

@@ -17,7 +17,7 @@ def app(tmp_path, monkeypatch):
     return ui.App(page)
 
 
-@pytest.mark.parametrize("tab", ["content", "style"])
+@pytest.mark.parametrize("tab", ["content", "cover", "style", "tips"])
 @pytest.mark.parametrize("template", [t for t, _ in ui.TEMPLATES])
 def test_build_tabs(app, tab, template):
     app.cv.style.template = template
@@ -26,6 +26,33 @@ def test_build_tabs(app, tab, template):
     app.open_items = {i.id for s in app.cv.sections for i in s.items}
     app.open_groups = {"Layout", "Presets", "Colours", "Typography", "Name & header", "Section headings", "Entries",
                        "Skills & languages", "Photo", "Page & extras"}
+    app.build()
+    assert app.editor.controls
+
+
+def test_donate_dialog_and_preview_modes(app):
+    app.build()
+    app.open_donate()
+    assert app.page.show_dialog.called
+    for mode in ("cover", "combined", "cv"):
+        app.set_preview_mode(mode)
+        assert app.preview_mode == mode
+
+
+def test_audit_quick_fixes(app):
+    app.cv.style.text_color = "#CCCCCC"
+    app.cv.style.page_bg = "#FFFFFF"
+    app._apply_fix("fix_contrast")
+    assert app.cv.style.text_color == "#1A1A1A"
+    app._apply_fix("fit_1")
+    assert app.cv.style.fit_pages == 1
+    app._apply_fix("open_cover")
+    assert app.tab == "cover"
+
+
+def test_unknown_language_does_not_crash(app):
+    app.cv.style.language = "zz"
+    app.open_sections = {s.id for s in app.cv.sections}
     app.build()
     assert app.editor.controls
 
