@@ -1242,23 +1242,17 @@ class App:
         self._refresh_mode_btns()
         self.build_editor()
         logo = logo_bytes()
-        donate_btn = ft.FilledTonalButton(
-            "Donate", icon=ft.Icons.FAVORITE, icon_color="#FF5E5B",
-            tooltip="Free & donation-based — support on Ko-fi", on_click=self.open_donate,
-        )
         name = ft.Text("Sablja CV Builder", size=18, weight=ft.FontWeight.BOLD)
         pdf_btn = ft.OutlinedButton("Open PDF", icon=ft.Icons.OPEN_IN_NEW, on_click=self.open_pdf)
         # narrow window: icons instead of these texts, so the window buttons always fit
-        small = [ft.IconButton(ft.Icons.FAVORITE, icon_color="#FF5E5B", tooltip=donate_btn.tooltip, on_click=self.open_donate),
-                 ft.IconButton(ft.Icons.OPEN_IN_NEW, tooltip="Open PDF", on_click=self.open_pdf)]
+        pdf_icon = ft.IconButton(ft.Icons.OPEN_IN_NEW, tooltip="Open PDF", on_click=self.open_pdf)
 
         def fit_bar(e=None) -> None:
             width = self.page.width
             narrow = isinstance(width, (int, float)) and 0 < width < 1400
-            for c in (name, donate_btn, pdf_btn):
+            for c in (name, pdf_btn):
                 c.visible = not narrow
-            for c in small:
-                c.visible = narrow
+            pdf_icon.visible = narrow
             if e:
                 self.page.update()
         self.page.on_resize = fit_bar
@@ -1274,11 +1268,12 @@ class App:
             ft.IconButton(ft.Icons.FILE_UPLOAD_OUTLINED, tooltip="Import CV data (.json)", on_click=self.import_json),
             ft.IconButton(ft.Icons.FILE_DOWNLOAD_OUTLINED, tooltip="Export CV data (.json)", on_click=self.export_json),
             ft.WindowDragArea(ft.Container(self.status, height=40, alignment=ft.Alignment.CENTER_RIGHT), expand=True),
-            donate_btn, small[0],
-            ft.IconButton(ft.Icons.BRIGHTNESS_6, tooltip="Light / night", on_click=self.toggle_theme),
-            ft.IconButton(ft.Icons.SYSTEM_UPDATE_ALT, tooltip="Updates", on_click=self.updates.window),
-            pdf_btn, small[1],
+            pdf_btn, pdf_icon,
             ft.FilledButton("Export PDF", icon=ft.Icons.PICTURE_AS_PDF, on_click=self.export_pdf),
+            # donate, updates, light or dark: the same three, in this order, in every Sablja app
+            ft.IconButton(ft.Icons.FAVORITE, icon_color="#ff5e5b", tooltip="Free & donation-based — support on Ko-fi", on_click=self.open_donate),
+            ft.IconButton(ft.Icons.SYSTEM_UPDATE_ALT, tooltip="Updates", on_click=self.updates.window),
+            ft.IconButton(ft.Icons.CONTRAST, tooltip="Light or dark", on_click=self.toggle_theme),
             window_buttons(self.page)],
             vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=4)
         left = ft.Container(ft.Column([self.tab_btns, self.editor], spacing=10, expand=True), width=600,
