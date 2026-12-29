@@ -1,10 +1,9 @@
-"""Generate the app icon (sabre skewering CV pages through a bold "S") as PNG + multi-size Windows .ico.
+"""Generate the app icon as PNG + multi-size Windows .ico: a CV (side column with photo,
+lines of text) and a big "S" that a sabre cuts.
 
     .venv/Scripts/python tools/make_icon.py
 
-Same family as Sablja Fitness / Manga Reader: gradient rounded tile, white S, a curved sabre crossing it.
-Here the sabre skewers two CV sheets instead of kebab pieces. Sizes <= 48 px get a simplified drawing.
-Requires Pillow (dev-only).
+Sizes <= 48 px get a simplified drawing. Requires Pillow (dev-only).
 """
 
 from __future__ import annotations
@@ -12,138 +11,175 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets"
 FONT = Path(r"C:\Windows\Fonts\seguibl.ttf")  # Segoe UI Black
-
-TOP, BOTTOM = (38, 166, 154), (14, 98, 120)      # teal -> deep blue-teal
-GOLD, GOLD_DARK = (255, 200, 61), (214, 146, 18)
-STEEL, STEEL_DARK = (246, 247, 250), (196, 202, 212)
-GRIP = (40, 32, 36)
-INK, INK_LIGHT = (24, 90, 110), (150, 190, 200)
-ACCENT = (240, 120, 50)
+SIZES = [16, 24, 32, 48, 64, 128, 256]
+GOLD, GOLD_DARK = (255, 200, 61), (206, 138, 16)
+STEEL, STEEL_SHADE = (255, 255, 255), (186, 198, 216)
 
 
-def _gradient(size: int) -> Image.Image:
-    g = Image.linear_gradient("L").resize((size * 2, size * 2)).rotate(45, resample=Image.BICUBIC)
-    g = g.crop((size // 2, size // 2, size // 2 + size, size // 2 + size))
-    return Image.composite(Image.new("RGB", (size, size), BOTTOM), Image.new("RGB", (size, size), TOP), g)
+class Canvas:
+    """Everything is placed in 1024 units. `full` shows more background around the tile: Android cuts its own shape
+    out of the picture, often a circle, so the drawing must stay in the middle."""
+
+    def __init__(self, size: int, full: bool):
+        self.simple, self.full = size <= 48, full
+        self.S = S = min(max(size * 4, 1024), 2048)
+        self.edge = 290 if full else 0
+        self.k = S / (1024 + 2 * self.edge)
+
+    def p(self, x, y):
+        return (x + self.edge) * self.k, (y + self.edge) * self.k
+
+    def layer(self):
+        return Image.new("RGBA", (self.S, self.S), (0, 0, 0, 0))
+
+    def mask(self):
+        return Image.new("L", (self.S, self.S), 0)
+
+    def vertical(self, stops):
+        """Top-to-bottom gradient; `stops` are (y, colour)."""
+        column = Image.new("RGB", (1, self.S))
+        for py in range(self.S):
+            y = py / self.k - self.edge
+            lo, hi = stops[0], stops[-1]
+            for a, b in zip(stops, stops[1:]):
+                if a[0] <= y <= b[0]:
+                    lo, hi = a, b
+                    break
+            f = min(max((y - lo[0]) / ((hi[0] - lo[0]) or 1), 0), 1)
+            column.putpixel((0, py), tuple(round(u + (v - u) * f) for u, v in zip(lo[1], hi[1])))
+        return column.resize((self.S, self.S)).convert("RGBA")
+
+    def grow(self, mask, r):
+        r *= self.k
+        return mask.filter(ImageFilter.GaussianBlur(r / 1.6)).point(lambda a: min(255, max(0, (a - 14) * 12)))
+
+    def put(self, img, mask, colour, opacity=1.0, blur=0, dx=0, dy=0):
+        """Paint `colour` through a mask."""
+        if blur:
+            mask = mask.filter(ImageFilter.GaussianBlur(blur * self.k))
+        lay = Image.new("RGBA", mask.size, colour + (0,))
+        lay.putalpha(mask.point(lambda a: int(a * opacity)))
+        img.alpha_composite(lay, (int(dx * self.k), int(dy * self.k)))
+
+    def letter(self, x=520, y=500):
+        """Mask of the big "S" shared by the Sablja apps."""
+        font = ImageFont.truetype(str(FONT), int((900 if self.simple else 790) * self.k))
+        m = self.mask()
+        ImageDraw.Draw(m).text(self.p(x if not self.simple else 512, y if not self.simple else 505), "S", font=font, anchor="mm", fill=255)
+        return m
+
+    def sabre(self, grip, angle=45):
+        """(coloured layer, blade mask). angle 45: the point is at the top right, 225: at the bottom left."""
+        lay, blade, simple = self.layer(), self.mask(), self.simple
+        d, b, k = ImageDraw.Draw(lay), ImageDraw.Draw(blade), self.k
+
+        def P(x, y):
+            return self.p(512 + x, 512 + y)
+        guard, tip = (-226, 520) if simple else (-236, 500)
+        wide, bend = 46 if simple else 27, 84
+
+        def axis(t):
+            return guard + (tip - guard) * t, -bend * t * t
+        steps = [i / 60 for i in range(61)]
+        spine, edge = [], []
+        for t in steps:
+            x, y = axis(t)
+            taper = 1.0 if t < 0.76 else max(0.0, 1 - (t - 0.76) / 0.24)
+            flare = 1.0 + 0.25 * max(0.0, 1 - abs(t - 0.76) / 0.16)
+            spine.append(P(x, y - wide * min(taper * 1.15, 1.0)))
+            edge.append(P(x, y + wide * flare * taper ** 0.7))
+        outline = spine + edge[::-1]
+        d.polygon(outline, fill=STEEL)
+        d.polygon([P(*axis(t)) for t in steps] + edge[::-1], fill=STEEL_SHADE)
+        b.polygon(outline, fill=255)
+        cw, ch = (58, 132) if simple else (36, 98)
+        d.rounded_rectangle([P(guard - cw, -ch), P(guard, ch)], radius=cw * k / 2, fill=GOLD)
+        end = guard - cw - (128 if simple else 142)
+        g = 44 if simple else 27
+        d.rounded_rectangle([P(end, -g), P(guard - cw + 4, g)], radius=10 * k, fill=grip)
+        if not simple:
+            for x in range(end + 30, guard - cw - 12, 34):
+                d.line([P(x - 9, -g + 3), P(x + 9, g - 3)], fill=GOLD, width=int(9 * k))
+        pm = 50 if simple else 34
+        d.ellipse([P(end - pm, -pm), P(end + pm * 0.7, pm)], fill=GOLD)
+        q = (guard - cw / 2, ch - 14), ((guard + end) / 2 - 30, ch + 82), (end - 6, pm - 8)
+        d.line([P(*((1 - t) ** 2 * q[0][i] + 2 * (1 - t) * t * q[1][i] + t * t * q[2][i] for i in (0, 1))) for t in steps],
+               fill=GOLD, width=int((40 if simple else 24) * k), joint="curve")
+
+        def turn(im):
+            return im.rotate(angle, resample=Image.BICUBIC, center=self.p(512, 512))
+        return turn(lay), turn(blade)
+
+    def finish(self, img, rim=None):
+        """Round the corners, except for the phone, which does that itself."""
+        if self.full:
+            return img
+        margin, radius = (16, 210) if self.simple else (48, 230)
+
+        def tile(m, r):
+            t = self.mask()
+            ImageDraw.Draw(t).rounded_rectangle([self.p(m, m), self.p(1024 - m, 1024 - m)], radius=r * self.k, fill=255)
+            return t
+        mask = tile(margin, radius)
+        if rim and not self.simple:
+            self.put(img, ImageChops.subtract(mask, tile(margin + 12, radius - 12)), rim)
+        img.putalpha(mask)
+        return img
+
+# ----- this app's drawing -----
+INK = (8, 30, 46)
+TEAL, TEAL_DARK = (20, 184, 166), (8, 92, 110)
+PAPER, LINE = (250, 252, 255), (198, 212, 224)
+YELLOW, ORANGE = (255, 206, 64), (255, 112, 40)
 
 
-def _sabre(S: int, simple: bool) -> Image.Image:
-    k = S / 1024
-    layer = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    cx, cy = 512, 512
-
-    def P(x, y):
-        return ((cx + x) * k, (cy + y) * k)
-
-    tip, guard = -400, 190
-    half = 24 if simple else 16
-
-    def curve(x):
-        t = (guard - x) / (guard - tip)
-        return -38 * t * t
-    xs = list(range(tip + 50, guard + 1, 10))
-    top = [P(x, curve(x) - half) for x in xs]
-    bottom = [P(x, curve(x) + half) for x in reversed(xs)]
-    tip_pt = P(tip, curve(tip) - half * 0.4)
-    d.polygon([tip_pt, *top, *bottom], fill=STEEL)
-    d.polygon([tip_pt, *[P(x, curve(x)) for x in xs], *bottom], fill=STEEL_DARK)
-    gw, gh = (30, 82) if simple else (26, 74)
-    d.rounded_rectangle([P(guard, -gh), P(guard + gw, gh)], radius=10 * k, fill=GOLD)
-    grip_end = guard + gw + (95 if simple else 110)
-    gr = 26 if simple else 20
-    d.rounded_rectangle([P(guard + gw - 2, -gr), P(grip_end, gr)], radius=6 * k, fill=GRIP)
-    if not simple:
-        for bx in range(guard + gw + 22, grip_end - 10, 30):
-            d.line([P(bx - 8, -gr + 2), P(bx + 8, gr - 2)], fill=GOLD_DARK, width=int(6 * k))
-    pr = 28 if simple else 22
-    d.ellipse([P(grip_end - 4, -pr), P(grip_end - 4 + 2 * pr, pr)], fill=GOLD)
-    p0, p1, p2 = (guard + gw / 2, gh - 6), ((guard + grip_end) / 2 + 10, gh + 70), (grip_end + pr - 6, pr - 4)
-    pts = [P((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0],
-             (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]) for t in (i / 30 for i in range(31))]
-    d.line(pts, fill=GOLD, width=int((24 if simple else 18) * k), joint="curve")
-    return layer.rotate(45, resample=Image.BICUBIC, center=(cx * k, cy * k))
+def _cv(c: Canvas) -> Image.Image:
+    """The whole tile is a CV: a coloured side column with the photo, and lines of text beside it."""
+    img = c.vertical([(0, TEAL), (1024, TEAL_DARK)])
+    d = ImageDraw.Draw(img)
+    split = 400
+    d.rectangle([c.p(split, -c.edge), (c.S, c.S)], fill=PAPER)
+    if c.simple:
+        return img
+    d.ellipse([c.p(130, 120), c.p(320, 310)], fill=PAPER)
+    d.ellipse([c.p(190, 156), c.p(260, 226)], fill=TEAL_DARK)
+    d.chord([c.p(158, 238), c.p(292, 372)], 195, 345, fill=TEAL_DARK)
+    for y, w in ((130, 440), (214, 300), (800, 440), (884, 330)):
+        d.rounded_rectangle([c.p(490, y), c.p(490 + w, y + 40)], radius=20 * c.k, fill=TEAL if y == 130 else LINE)
+    return img
 
 
-def _sheet(S: int, simple: bool, angle: float) -> Image.Image:
-    """One upright CV sheet (photo circle + text lines + accent heading), tilted by `angle`."""
-    k = S / 1024
-    w, h = (190, 245) if simple else (176, 228)
-    pad = 40
-    im = Image.new("RGBA", (int((w + 2 * pad) * k), int((h + 2 * pad) * k)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    X = lambda v: (pad + v) * k
-    d.rounded_rectangle([X(0), X(0), X(w), X(h)], radius=16 * k, fill=(255, 255, 255, 255), outline=INK, width=max(1, int(7 * k)))
-    d.ellipse([X(16), X(18), X(16 + 48), X(18 + 48)], fill=INK)
-    d.rounded_rectangle([X(74), X(24), X(w - 16), X(38)], radius=6 * k, fill=INK)
-    d.rounded_rectangle([X(74), X(46), X(w - 40), X(56)], radius=5 * k, fill=ACCENT)
-    if not simple:
-        y = 88
-        for i, frac in enumerate((1, 0.85, 1, 0.7)):
-            if i == 2:
-                d.rounded_rectangle([X(16), X(y), X(70), X(y + 11)], radius=5 * k, fill=ACCENT)
-                y += 22
-            d.rounded_rectangle([X(16), X(y), X(16 + (w - 32) * frac), X(y + 9)], radius=4 * k, fill=INK_LIGHT)
-            y += 24
-    return im.rotate(angle, resample=Image.BICUBIC, expand=True)
-
-
-def render(size: int) -> Image.Image:
-    simple = size <= 48
-    S = max(size * 4, 1024)
-    k = S / 1024
-    margin, radius = (24, 210) if simple else (56, 230)
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([margin * k, margin * k, S - margin * k, S - margin * k],
-                                           radius=radius * k, fill=255)
-    img.paste(_gradient(S), (0, 0), mask)
-
-    font = ImageFont.truetype(str(FONT), int((860 if simple else 760) * k))
-    pos = (S / 2, S / 2 + (0 if simple else 10 * k))
-    sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).text((pos[0], pos[1] + 14 * k), "S", font=font, anchor="mm", fill=(0, 40, 50, 100))
-    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(12 * k)))
-    ImageDraw.Draw(img).text(pos, "S", font=font, anchor="mm", fill=(255, 255, 255, 255))
-
-    sabre = _sabre(S, simple)
-    layers = [sabre]
-    c45 = math.cos(math.radians(45))
-
-    def along(x):  # point on the blade axis (local x) after the 45 degree rotation
-        return ((512 + x * c45) * k, (512 - x * c45) * k)
-    placements = [(-120, -7)] if simple else [(-215, 9), (-55, -8)]
-    sheets = []
-    for x, ang in placements:
-        sh_img = _sheet(S, simple, ang)
-        px, py = along(x)
-        sheets.append((sh_img, (int(px - sh_img.width / 2), int(py - sh_img.height / 2))))
-    # shadow for everything on the sabre, then sabre, then sheets (they hide the blade like threaded pages)
-    shadow_src = sabre.copy()
-    for s_img, p in sheets:
-        shadow_src.alpha_composite(s_img, p)
-    shadow = Image.new("RGBA", (S, S), (0, 30, 40, 0))
-    shadow.putalpha(shadow_src.getchannel("A").point(lambda a: a * 0.45))
-    img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(10 * k)), (int(8 * k), int(14 * k)))
+def render(size: int, full: bool = False) -> Image.Image:
+    c = Canvas(size, full)
+    simple = c.simple
+    img = _cv(c)
+    letter = c.letter(y=520)
+    sabre, blade = c.sabre(grip=INK)
+    cut = ImageChops.subtract(letter, c.grow(blade, 30 if simple else 24))
+    ink = c.grow(cut, 34 if simple else 24)
+    c.put(img, ink, INK, 0.45, blur=16, dx=6, dy=16)
+    c.put(img, ink, INK)
+    face = c.vertical([(280, YELLOW), (780, ORANGE)])
+    face.putalpha(cut)
+    img.alpha_composite(face)
+    edge = c.grow(sabre.getchannel("A"), 26 if simple else 14)
+    c.put(img, edge, INK, 0.45, blur=14, dx=6, dy=14)
+    c.put(img, edge, INK)
     img.alpha_composite(sabre)
-    for s_img, p in sheets:
-        img.alpha_composite(s_img, p)
-    img.putalpha(Image.composite(img.getchannel("A"), Image.new("L", (S, S), 0), mask))
-    return img.resize((size, size), Image.LANCZOS)
+    return c.finish(img, INK).resize((size, size), Image.LANCZOS)
 
 
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     big = render(1024)
     big.save(OUT / "icon.png")
-    sizes = [16, 24, 32, 48, 64, 128, 256]
-    frames = {s: render(s) for s in sizes}
-    frames[256].save(OUT / "icon.ico", sizes=[(s, s) for s in sizes], append_images=[frames[s] for s in sizes if s != 256])
+    frames = {s: render(s) for s in SIZES}
+    frames[256].save(OUT / "icon.ico", sizes=[(s, s) for s in SIZES], append_images=[frames[s] for s in SIZES if s != 256])
     sheet = Image.new("RGBA", (1024 + 40 + 256 + 20, 1024), (255, 255, 255, 255))
     sheet.alpha_composite(big, (0, 0))
     y = 20
@@ -151,7 +187,7 @@ def main() -> None:
         sheet.alpha_composite(frames[s], (1064, y))
         y += s + 20
     sheet.save(ROOT / "tools" / "icon_preview.png")
-    print("wrote", ", ".join(p.name for p in OUT.iterdir()))
+    print("wrote", ", ".join(p.name for p in OUT.iterdir() if p.is_file()))
 
 
 if __name__ == "__main__":

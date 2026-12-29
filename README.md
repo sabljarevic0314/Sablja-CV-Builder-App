@@ -11,7 +11,7 @@ Grab the latest release from [GitHub Releases](../../releases/latest) or itch.io
 - **`SabljaCVBuilder.exe`** — Portable single-file executable (great for itch.io / USB / no install needed).
 - **`SabljaCVBuilder-Setup.exe`** — Windows installer with Start Menu & optional Desktop shortcut.
 
-Your CVs are saved locally in `%LOCALAPPDATA%\Sablja CV Builder`.
+Your CVs are saved locally in `%LOCALAPPDATA%\Sablja CV Builder`. The app goes online only to ask GitHub, once a day, for a newer version (you can turn this off under Updates).
 
 ## Features (v2.0)
 

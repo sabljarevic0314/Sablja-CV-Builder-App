@@ -20,6 +20,8 @@ from .presets import PALETTES, PRESETS
 from .render import (TEMPLATES, available_fonts, lum, pdf_to_png, render_combined_pdf,
                      render_cover_letter_pdf, render_pdf)
 from .tips import TIPS_GUIDE, audit_cv
+from .update_view import Updates
+from .winbar import hide_title_bar, window_buttons
 
 ROOT = Path(__file__).resolve().parent.parent
 ICON_ICO, ICON_PNG = ROOT / "assets" / "icon.ico", ROOT / "assets" / "icon.png"
@@ -135,8 +137,10 @@ class App:
         self._thumb_cache: dict[str, bytes] = {}
         self._thumb_token = 0
         # widgets
+        self.updates = Updates(self)
         self.cv_pick = ft.Dropdown(dense=True, width=200, on_select=self._pick_cv)
-        self.status = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
+        self.status = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT, max_lines=1,
+                              overflow=ft.TextOverflow.ELLIPSIS, text_align=ft.TextAlign.RIGHT)
         self.pages_col = ft.Column(spacing=16, horizontal_alignment=ft.CrossAxisAlignment.CENTER)
         self.preview = ft.Column([self.pages_col], scroll=ft.ScrollMode.AUTO, expand=True,
                                  horizontal_alignment=ft.CrossAxisAlignment.CENTER)
@@ -1242,20 +1246,40 @@ class App:
             "Donate", icon=ft.Icons.FAVORITE, icon_color="#FF5E5B",
             tooltip="Free & donation-based — support on Ko-fi", on_click=self.open_donate,
         )
+        name = ft.Text("Sablja CV Builder", size=18, weight=ft.FontWeight.BOLD)
+        pdf_btn = ft.OutlinedButton("Open PDF", icon=ft.Icons.OPEN_IN_NEW, on_click=self.open_pdf)
+        # narrow window: icons instead of these texts, so the window buttons always fit
+        small = [ft.IconButton(ft.Icons.FAVORITE, icon_color="#FF5E5B", tooltip=donate_btn.tooltip, on_click=self.open_donate),
+                 ft.IconButton(ft.Icons.OPEN_IN_NEW, tooltip="Open PDF", on_click=self.open_pdf)]
+
+        def fit_bar(e=None) -> None:
+            width = self.page.width
+            narrow = isinstance(width, (int, float)) and 0 < width < 1400
+            for c in (name, donate_btn, pdf_btn):
+                c.visible = not narrow
+            for c in small:
+                c.visible = narrow
+            if e:
+                self.page.update()
+        self.page.on_resize = fit_bar
+        fit_bar()
         bar = ft.Row([
-            ft.Image(src=logo, width=30, height=30) if logo else ft.Icon(ft.Icons.DESCRIPTION, color=ft.Colors.PRIMARY),
-            ft.Text("Sablja CV Builder", size=18, weight=ft.FontWeight.BOLD), self.cv_pick,
+            ft.WindowDragArea(ft.Row([
+                ft.Image(src=logo, width=30, height=30) if logo else ft.Icon(ft.Icons.DESCRIPTION, color=ft.Colors.PRIMARY),
+                name], spacing=4, tight=True)), self.cv_pick,
             ft.IconButton(ft.Icons.NOTE_ADD, tooltip="New CV (also: photo-less copy)", on_click=self.new_cv),
             ft.IconButton(ft.Icons.DRIVE_FILE_RENAME_OUTLINE, tooltip="Rename", on_click=self.rename_cv),
             ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Delete this CV", on_click=self.delete_cv),
             ft.VerticalDivider(width=6), self.undo_btn, self.redo_btn, ft.VerticalDivider(width=6),
             ft.IconButton(ft.Icons.FILE_UPLOAD_OUTLINED, tooltip="Import CV data (.json)", on_click=self.import_json),
             ft.IconButton(ft.Icons.FILE_DOWNLOAD_OUTLINED, tooltip="Export CV data (.json)", on_click=self.export_json),
-            ft.Container(expand=True), self.status,
-            donate_btn,
+            ft.WindowDragArea(ft.Container(self.status, height=40, alignment=ft.Alignment.CENTER_RIGHT), expand=True),
+            donate_btn, small[0],
             ft.IconButton(ft.Icons.BRIGHTNESS_6, tooltip="Light / night", on_click=self.toggle_theme),
-            ft.OutlinedButton("Open PDF", icon=ft.Icons.OPEN_IN_NEW, on_click=self.open_pdf),
-            ft.FilledButton("Export PDF", icon=ft.Icons.PICTURE_AS_PDF, on_click=self.export_pdf)],
+            ft.IconButton(ft.Icons.SYSTEM_UPDATE_ALT, tooltip="Updates", on_click=self.updates.window),
+            pdf_btn, small[1],
+            ft.FilledButton("Export PDF", icon=ft.Icons.PICTURE_AS_PDF, on_click=self.export_pdf),
+            window_buttons(self.page)],
             vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=4)
         left = ft.Container(ft.Column([self.tab_btns, self.editor], spacing=10, expand=True), width=600,
                             padding=ft.Padding.only(right=8))
@@ -1280,6 +1304,7 @@ async def main(page: ft.Page) -> None:
         page.window.icon = str(ICON_ICO)
     page.window.width, page.window.height = 1520, 920
     page.window.min_width, page.window.min_height = 1120, 650
+    hide_title_bar(page)
     page.padding = ft.Padding.symmetric(horizontal=12, vertical=8)
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.TEAL)
     page.dark_theme = ft.Theme(color_scheme_seed="#FF8A1F")
@@ -1289,3 +1314,4 @@ async def main(page: ft.Page) -> None:
     app.build()
     page.update()
     app.changed()
+    page.run_task(app.updates.at_start)
