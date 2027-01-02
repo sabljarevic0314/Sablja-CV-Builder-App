@@ -5,6 +5,8 @@
 **100% Free, Offline, Open-Source & Donation-Based** Windows desktop CV & Cover Letter builder (Python + Flet + ReportLab).
 No subscriptions, no paywalls, no watermarks, no account required — your data stays privately on your computer.
 
+<p align="center"><img src="assets/screenshot.png" alt="Sablja CV Builder"></p>
+
 ## Download & Install
 
 Grab the latest release from [GitHub Releases](../../releases/latest) or itch.io:
